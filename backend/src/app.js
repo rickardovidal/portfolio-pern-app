@@ -1,15 +1,19 @@
 // Carregar variáveis de ambiente PRIMEIRO
 require('dotenv').config();
+require('./config/jwt');
 
+const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const sequelize = require('./config/database');
 const defineAssociations = require('./models/associations');
+const criarDadosIniciais = require('./config/dadosIniciais');
 
 const app = express();
 
-// Trust proxy for Render and other reverse proxies
+// Confiar no proxy do alojamento para obter o IP real dos visitantes
 app.set('trust proxy', 1);
 
 // CORS restrito às origens do frontend (configurável via CORS_ORIGINS, separadas por vírgula)
@@ -18,7 +22,12 @@ const allowedOrigins = (process.env.CORS_ORIGINS ||
 ).split(',').map(origin => origin.trim());
 
 // Middlewares básicos
-app.use(helmet());
+app.use(helmet({
+    // O site carrega vídeos, imagens e widgets externos (YouTube, Zaask); a política por omissão bloqueava-os
+    contentSecurityPolicy: false,
+    // O YouTube exige saber a origem da página para reproduzir vídeos incorporados
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+}));
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -91,22 +100,53 @@ app.use('/api/estados-projeto', estadosProjetoRoutes);
 app.use('/api/contact', contactRoutes);
 app.use('/api/estatisticas', estatisticasRoutes);
 
-// Rota de teste
-app.get('/api/health', (req, res) => {
-    res.json({
-        success: true,
-        message: 'API está funcional',
+// Rota de teste: verifica a base de dados na hora (o site público funciona mesmo que ela falhe)
+app.get('/api/health', async (req, res) => {
+    const ligada = await sequelize.authenticate().then(() => true, () => false);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(ligada ? 200 : 503).json({
+        success: ligada,
+        message: ligada ? 'API está funcional' : 'API sem ligação à base de dados',
         timestamp: new Date().toISOString(),
         environment: process.env.NODE_ENV || 'development',
-        database: {
-            host: process.env.DB_HOST || 'localhost',
-            name: process.env.DB_NAME || 'portfolio'
-        }
+        database: sequelize.getDialect()
     });
 });
 
+// Rotas de API inexistentes respondem sempre em JSON
+app.use('/api', (req, res) => {
+    res.status(404).json({
+        success: false,
+        message: 'Rota não encontrada',
+        path: req.originalUrl
+    });
+});
+
+// === SITE PÚBLICO ===
+// O build do frontend é servido pelo mesmo servidor, por isso site e API partilham o domínio
+const FRONTEND_DIR = path.join(__dirname, '../../frontend/dist');
+
+if (fs.existsSync(FRONTEND_DIR)) {
+    // Os ficheiros de /assets têm um código único no nome, logo podem ficar em cache durante um ano
+    app.use('/assets', express.static(path.join(FRONTEND_DIR, 'assets'), { maxAge: '1y', immutable: true, fallthrough: false }));
+    app.use(express.static(FRONTEND_DIR, {
+        setHeaders: (res, ficheiro) => {
+            // O index.html nunca fica em cache, para as novas versões aparecerem logo
+            res.setHeader('Cache-Control', ficheiro.endsWith('.html') ? 'no-cache' : 'public, max-age=86400');
+        }
+    }));
+
+    // As páginas do React (/privacidade, /admin-login...) são todas resolvidas no index.html
+    app.get('*', (req, res, next) => {
+        if (path.extname(req.path)) return next(); // Ficheiro em falta: 404 em vez do index.html
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
+    });
+}
+
 // Middleware de erro global
 app.use((error, req, res, next) => {
+    if (error.status === 404) return res.status(404).send('Ficheiro não encontrado');
     console.error('Erro não tratado:', error);
     res.status(500).json({
         success: false,
@@ -127,43 +167,27 @@ app.use('*', (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 
-// Função para iniciar o servidor
-async function startServer() {
+// Ligar à base de dados, voltando a tentar se falhar
+async function ligarBaseDados() {
     try {
-        // Testar conexão à base de dados
-        console.log('A testar a conexão à base de dados...');
         await sequelize.authenticate();
-        console.log('Conexão à base de dados estabelecida com sucesso!');
-
-        // Sincronizar com a base de dados (NÃO força a recriação em produção)
-        console.log('A sincronizar modelos com a base de dados...');
         await sequelize.sync({
             force: false, // NUNCA usar true em produção!
             alter: process.env.NODE_ENV === 'development' // Apenas em desenvolvimento
         });
-        console.log('Modelos sincronizados com sucesso!');
-
-        // Iniciar servidor
-        app.listen(PORT, () => {
-            console.log(`Servidor a correr na porta ${PORT}`);
-            console.log(`API disponível em: http://localhost:${PORT}/api`);
-            console.log(`Health check: http://localhost:${PORT}/api/health`);
-            console.log(`Ambiente: ${process.env.NODE_ENV || 'development'}`);
-        });
-
+        await criarDadosIniciais();
+        console.log(`Base de dados pronta (${sequelize.getDialect()})`);
     } catch (error) {
-        console.error('Erro ao iniciar servidor:', error);
-
-        if (error.name === 'SequelizeConnectionError') {
-            console.error(' Verifica se:');
-            console.error('   - PostgreSQL está a correr');
-            console.error('   - Base de dados "portfolio" existe');
-            console.error('   - Credenciais no .env estão corretas');
-        }
-
-        process.exit(1);
+        console.error('Sem ligação à base de dados, nova tentativa em 30 segundos:', error.message);
+        setTimeout(ligarBaseDados, 30000);
     }
 }
+
+// O servidor arranca primeiro: uma falha na base de dados não deita o site abaixo
+app.listen(PORT, () => {
+    console.log(`Servidor a correr na porta ${PORT}`);
+    ligarBaseDados();
+});
 
 // Tratar encerramento gracioso
 process.on('SIGINT', async () => {
@@ -179,8 +203,5 @@ process.on('SIGTERM', async () => {
     console.log(' Conexão à base de dados fechada.');
     process.exit(0);
 });
-
-// Iniciar o servidor
-startServer();
 
 module.exports = app;
