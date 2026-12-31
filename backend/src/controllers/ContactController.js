@@ -33,10 +33,12 @@ const contactController = {
             // Pesquisa por nome, email ou assunto
             if (search) {
                 const { Op } = require('sequelize');
+                // iLike só existe em PostgreSQL; em MySQL o LIKE já ignora maiúsculas/minúsculas
+                const contem = ContactMessages.sequelize.getDialect() === 'postgres' ? Op.iLike : Op.like;
                 whereClause[Op.or] = [
-                    { nome: { [Op.iLike]: `%${search}%` } },
-                    { email: { [Op.iLike]: `%${search}%` } },
-                    { assunto: { [Op.iLike]: `%${search}%` } }
+                    { nome: { [contem]: `%${search}%` } },
+                    { email: { [contem]: `%${search}%` } },
+                    { assunto: { [contem]: `%${search}%` } }
                 ];
             }
 
