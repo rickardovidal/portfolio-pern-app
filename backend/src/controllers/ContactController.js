@@ -13,6 +13,17 @@ const escapeHtml = (value) => {
         .replace(/'/g, '&#39;');
 };
 
+// Remetente num domínio validado no Resend (EMAIL_FROM permite mudá-lo sem alterar o código)
+const REMETENTE = process.env.EMAIL_FROM || 'Ricardo Vidal <contacto@byrvidal.digital>';
+const DESTINO = process.env.CONTACT_EMAIL || 'ricardojmv95@gmail.com';
+
+// O Resend devolve os erros em vez de os lançar: sem isto, uma falha passava despercebida
+const enviarEmail = async (email) => {
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const { error } = await resend.emails.send(email);
+    if (error) throw new Error(`${error.name}: ${error.message}`);
+};
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const contactController = {
@@ -284,12 +295,11 @@ const contactController = {
             return;
         }
 
-        const resend = new Resend(process.env.RESEND_API_KEY);
-
-        await resend.emails.send({
-            from: 'Portfolio <onboarding@resend.dev>',
-            to: process.env.CONTACT_EMAIL || 'ricardojmv95@gmail.com',
-            subject: `Nova mensagem de contacto: ${escapeHtml(message.assunto)}`,
+        await enviarEmail({
+            from: REMETENTE,
+            to: DESTINO,
+            replyTo: message.email, // "Responder" vai diretamente para o visitante
+            subject: `Nova mensagem de contacto: ${message.assunto.replace(/\s+/g, ' ')}`,
             html: `
                 <h2>Nova mensagem de contacto recebida</h2>
                 <p><strong>Nome:</strong> ${escapeHtml(message.nome)}</p>
@@ -312,11 +322,10 @@ const contactController = {
             return;
         }
 
-        const resend = new Resend(process.env.RESEND_API_KEY);
-
-        await resend.emails.send({
-            from: 'Ricardo Vidal <onboarding@resend.dev>',
+        await enviarEmail({
+            from: REMETENTE,
             to: email,
+            replyTo: DESTINO, // O domínio não recebe correio: as respostas vão para o email pessoal
             subject: 'Mensagem recebida - Ricardo Vidal Portfolio',
             html: `
                 <h2>Olá ${escapeHtml(nome)}!</h2>
