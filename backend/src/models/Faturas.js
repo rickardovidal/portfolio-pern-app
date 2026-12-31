@@ -21,7 +21,7 @@ var Faturas = sequelize.define('faturas', {
         allowNull: false
     },
     subTotal: {
-        type: Sequelize.DECIMAL,
+        type: Sequelize.DECIMAL(10, 2),
         allowNull: false
         //adicionar validacoes e formatacoes
     },
@@ -30,11 +30,11 @@ var Faturas = sequelize.define('faturas', {
         allowNull: false
     },
     valor_iva: {
-        type: Sequelize.DECIMAL,
+        type: Sequelize.DECIMAL(10, 2),
         allowNull: true
     },
     total_fatura: {
-        type: Sequelize.DECIMAL,
+        type: Sequelize.DECIMAL(10, 2),
         allowNull: false
     },
     notas: {

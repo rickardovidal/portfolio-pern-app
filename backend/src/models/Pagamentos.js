@@ -8,7 +8,7 @@ var Pagamentos = sequelize.define('pagamentos', {
         autoIncrement: true
     },
     valorPagamento: {
-        type: Sequelize.DECIMAL, //ver se é necessária formatacao
+        type: Sequelize.DECIMAL(10, 2), //ver se é necessária formatacao
         allowNull: false
     },
     dataPagamento: {

@@ -21,7 +21,7 @@ var Servicos = sequelize.define('servicos', {
         allowNull: true
     },
     preco_base_servico: {
-        type: Sequelize.DECIMAL,
+        type: Sequelize.DECIMAL(10, 2),
         allowNull: false,
         validate: {
             min: 0,
@@ -29,7 +29,7 @@ var Servicos = sequelize.define('servicos', {
         }
     },
     custo_servico: {
-        type: Sequelize.DECIMAL,
+        type: Sequelize.DECIMAL(10, 2),
         allowNull: false,
         validate: {
             min: 0,

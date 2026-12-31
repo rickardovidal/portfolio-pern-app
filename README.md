@@ -63,8 +63,13 @@ PORTFOLIO/
 4. Executar: `npm run dev`
 
 ## Deploy
-- Backend e Base de Dados: Render
-- Frontend: Vercel
+Site, API e base de dados correm na Hostinger (plano Business), numa única aplicação Node.js:
+
+- Construção: `npm run build` | Ficheiro de entrada: `backend/src/app.js` | Node 22
+- Base de dados: Hostinger MySQL, ligada pela variável `DATABASE_URL` (o código também aceita PostgreSQL)
+- Primeiro administrador: definir `ADMIN_PASSWORD` (e `ADMIN_USERNAME`, por omissão `admin`) e reiniciar; depois pode apagar-se a variável
+- Variáveis opcionais: `RESEND_API_KEY` (emails do formulário), `CONTACT_EMAIL`, `JWT_SECRET`
+- Migrar dados de PostgreSQL: `node scripts/exportar-para-mysql.js <endereço-postgres> dados.sql` e importar no phpMyAdmin
 
 ## Licença
 Todos os direitos reservados © Ricardo Vidal.
